@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 
 // DEFINISSEZ VOTRE CODE SECRET ICI :
-const ACCESS_CODE = 'boursemjkjuveN129*';
+const ACCESS_CODE = 'boursebeta2026';
 
 const INITIAL_HOLDINGS = [
   { id: '1', ticker: 'ASML', name: 'ASML Holding', sector: 'Technologie & IA', envelope: 'PEA', quantity: 25, avg_price: 740.00, current_price: 815.00 },
