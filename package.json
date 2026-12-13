@@ -1,6 +1,6 @@
 {
-  "name": "consensus-club-solo",
-  "version": "1.0.0",
+  "name": "consensus-club-supabase",
+  "version": "2.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -8,6 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@supabase/supabase-js": "latest",
     "lucide-react": "latest",
     "next": "latest",
     "react": "latest",
