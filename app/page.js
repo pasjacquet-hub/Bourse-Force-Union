@@ -1,54 +1,40 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { supabase } from '../lib/supabase';
 import {
   Lock, TrendingUp, Vote, Shield, PlusCircle, CheckCircle2,
-  Eye, EyeOff, Percent, LogOut, ThumbsUp, ThumbsDown, MinusCircle, RotateCcw, Trash2
+  Eye, EyeOff, Percent, LogOut, ThumbsUp, ThumbsDown, MinusCircle, Users, UserPlus, LogIn
 } from 'lucide-react';
 
-// DEFINISSEZ VOTRE CODE SECRET ICI :
-const ACCESS_CODE = 'boursebeta2026';
+// Code d'invitation réservé aux bêta-testeurs du club :
+const CLUB_INVITE_CODE = 'BETACLUB2026';
 
-const INITIAL_HOLDINGS = [
-  { id: '1', ticker: 'ASML', name: 'ASML Holding', sector: 'Technologie & IA', envelope: 'PEA', quantity: 25, avg_price: 740.00, current_price: 815.00 },
-  { id: '2', ticker: 'SU', name: 'Schneider Electric', sector: 'Industrie & Électrification', envelope: 'PEA', quantity: 80, avg_price: 215.00, current_price: 242.00 },
-  { id: '3', ticker: 'SAF', name: 'Safran', sector: 'Défense & Aéronautique', envelope: 'PEA', quantity: 90, avg_price: 198.00, current_price: 224.00 },
-  { id: '4', ticker: 'NVDA', name: 'NVIDIA Corp.', sector: 'Technologie & IA', envelope: 'CTO', quantity: 150, avg_price: 118.00, current_price: 142.00 },
-  { id: '5', ticker: 'LLY', name: 'Eli Lilly', sector: 'Santé & Pharmacie', envelope: 'CTO', quantity: 20, avg_price: 790.00, current_price: 845.00 },
-  { id: '6', ticker: 'WAVE', name: 'Wavestone', sector: 'Conseil & Cybersécurité', envelope: 'PEA', quantity: 220, avg_price: 48.50, current_price: 54.00 },
-];
+export default function ConsensusClubSupabaseApp() {
+  const [session, setSession] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-const INITIAL_PROPOSALS = [
-  {
-    id: 'p1',
-    author_name: 'Fondateur',
-    ticker: 'KOG',
-    name: 'Kongsberg Gruppen',
-    envelope: 'PEA',
-    action_type: 'Achat',
-    horizon: 'Long terme (> 2 ans)',
-    thesis_bull: 'Carnet de commandes défense historique, leader des missiles navals et drones sous-marins autonomes (HUGIN), forte visibilité des marges.',
-    risks_bear: 'Valorisation exigeante après la hausse récente et dépendance aux budgets militaires européens.',
-    votes_for: 4,
-    votes_neutral: 1,
-    votes_against: 0,
-    my_vote: null,
-    executed: false,
-  }
-];
+  // Onglet Connexion / Inscription
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [username, setUsername] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [authMessage, setAuthMessage] = useState({ type: '', text: '' });
 
-export default function ConsensusClubAutonomous() {
-  const [isUnlocked, setIsUnlocked] = useState(false);
-  const [passInput, setPassInput] = useState('');
-  const [authError, setAuthError] = useState('');
-  const [hydrated, setHydrated] = useState(false);
-
+  // Navigation & Données Club
   const [activeTab, setActiveTab] = useState('consensus');
-  const [holdings, setHoldings] = useState(INITIAL_HOLDINGS);
-  const [proposals, setProposals] = useState(INITIAL_PROPOSALS);
+  const [holdings, setHoldings] = useState([]);
+  const [proposals, setProposals] = useState([]);
+  const [votes, setVotes] = useState([]);
   const [personalHoldings, setPersonalHoldings] = useState([]);
-  const [visibility, setVisibility] = useState('private');
+  const [members, setMembers] = useState([]);
+  const [sharedHoldings, setSharedHoldings] = useState([]);
 
+  // Formulaires
   const [newProp, setNewProp] = useState({
     ticker: '', name: '', envelope: 'PEA', action_type: 'Achat',
     horizon: 'Long terme (> 2 ans)', thesis_bull: '', risks_bear: ''
@@ -58,94 +44,126 @@ export default function ConsensusClubAutonomous() {
   });
 
   useEffect(() => {
-    const savedAuth = sessionStorage.getItem('cc_unlocked');
-    if (savedAuth === 'true') setIsUnlocked(true);
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+      if (session) fetchAllData(session.user.id);
+      setLoading(false);
+    });
 
-    const savedHoldings = localStorage.getItem('cc_holdings');
-    const savedProposals = localStorage.getItem('cc_proposals');
-    const savedPersonal = localStorage.getItem('cc_personal');
-    const savedVisibility = localStorage.getItem('cc_visibility');
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+      if (session) fetchAllData(session.user.id);
+    });
 
-    if (savedHoldings) setHoldings(JSON.parse(savedHoldings));
-    if (savedProposals) setProposals(JSON.parse(savedProposals));
-    if (savedPersonal) setPersonalHoldings(JSON.parse(savedPersonal));
-    if (savedVisibility) setVisibility(savedVisibility);
-
-    setHydrated(true);
+    return () => subscription.unsubscribe();
   }, []);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    localStorage.setItem('cc_holdings', JSON.stringify(holdings));
-    localStorage.setItem('cc_proposals', JSON.stringify(proposals));
-    localStorage.setItem('cc_personal', JSON.stringify(personalHoldings));
-    localStorage.setItem('cc_visibility', visibility);
-  }, [holdings, proposals, personalHoldings, visibility, hydrated]);
+  async function fetchAllData(userId) {
+    const [
+      { data: profData },
+      { data: hData },
+      { data: pData },
+      { data: vData },
+      { data: persData },
+      { data: allProfiles },
+      { data: allSharedHoldings }
+    ] = await Promise.all([
+      supabase.from('profiles').select('*').eq('id', userId).single(),
+      supabase.from('consensus_holdings').select('*').order('ticker'),
+      supabase.from('proposals').select('*').order('created_at', { ascending: false }),
+      supabase.from('proposal_votes').select('*'),
+      supabase.from('personal_holdings').select('*').eq('user_id', userId),
+      supabase.from('profiles').select('*').order('created_at'),
+      supabase.from('personal_holdings').select('*')
+    ]);
 
-  function handleUnlock(e) {
+    if (profData) setProfile(profData);
+    if (hData) setHoldings(hData);
+    if (pData) setProposals(pData);
+    if (vData) setVotes(vData);
+    if (persData) setPersonalHoldings(persData);
+    if (allProfiles) setMembers(allProfiles);
+    if (allSharedHoldings) setSharedHoldings(allSharedHoldings);
+  }
+
+  async function handleLogin(e) {
     e.preventDefault();
-    if (passInput === ACCESS_CODE) {
-      setIsUnlocked(true);
-      sessionStorage.setItem('cc_unlocked', 'true');
-      setAuthError('');
+    setAuthMessage({ type: '', text: '' });
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      setAuthMessage({ type: 'error', text: 'Email ou mot de passe incorrect.' });
+    }
+  }
+
+  async function handleRegister(e) {
+    e.preventDefault();
+    setAuthMessage({ type: '', text: '' });
+
+    if (inviteCode.trim() !== CLUB_INVITE_CODE) {
+      setAuthMessage({ type: 'error', text: 'Code d’invitation du club invalide.' });
+      return;
+    }
+    if (username.trim().length < 3) {
+      setAuthMessage({ type: 'error', text: 'Le pseudo doit contenir au moins 3 caractères.' });
+      return;
+    }
+
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          username: username.trim(),
+        }
+      }
+    });
+
+    if (error) {
+      setAuthMessage({ type: 'error', text: error.message });
+    } else if (data?.session) {
+      setSession(data.session);
     } else {
-      setAuthError('Code d’accès incorrect.');
+      setAuthMessage({
+        type: 'success',
+        text: 'Compte créé ! Vérifiez votre boîte mail pour confirmer ou connectez-vous directement.'
+      });
+      setAuthMode('login');
     }
   }
 
-  function handleLock() {
-    setIsUnlocked(false);
-    sessionStorage.removeItem('cc_unlocked');
-    setPassInput('');
-  }
-
-  function handleResetDemo() {
-    if (confirm('Réinitialiser toutes les données locales avec les valeurs de départ ?')) {
-      setHoldings(INITIAL_HOLDINGS);
-      setProposals(INITIAL_PROPOSALS);
-      setPersonalHoldings([]);
-      setVisibility('private');
-    }
-  }
-
-  function handleCreateProposal(e) {
+  async function handleCreateProposal(e) {
     e.preventDefault();
     if (!newProp.ticker || !newProp.thesis_bull) return;
-    const item = {
-      id: Date.now().toString(),
-      author_name: 'Vous (Admin)',
+    const authorLabel = profile?.username || session.user.email.split('@')[0];
+
+    const { error } = await supabase.from('proposals').insert([{
       ...newProp,
       ticker: newProp.ticker.toUpperCase(),
-      votes_for: 1,
-      votes_neutral: 0,
-      votes_against: 0,
-      my_vote: 1,
-      executed: false,
-    };
-    setProposals([item, ...proposals]);
-    setNewProp({
-      ticker: '', name: '', envelope: 'PEA', action_type: 'Achat',
-      horizon: 'Long terme (> 2 ans)', thesis_bull: '', risks_bear: ''
-    });
+      author_id: session.user.id,
+      author_username: authorLabel,
+    }]);
+
+    if (!error) {
+      setNewProp({
+        ticker: '', name: '', envelope: 'PEA', action_type: 'Achat',
+        horizon: 'Long terme (> 2 ans)', thesis_bull: '', risks_bear: ''
+      });
+      fetchAllData(session.user.id);
+    }
   }
 
-  function handleVote(id, val) {
-    setProposals(proposals.map((p) => {
-      if (p.id !== id) return p;
-      let { votes_for, votes_neutral, votes_against, my_vote } = p;
-      if (my_vote === 1) votes_for--;
-      if (my_vote === 0) votes_neutral--;
-      if (my_vote === -1) votes_against--;
-
-      if (val === 1) votes_for++;
-      if (val === 0) votes_neutral++;
-      if (val === -1) votes_against++;
-
-      return { ...p, votes_for, votes_neutral, votes_against, my_vote: val };
-    }));
+  async function handleVote(proposalId, voteValue) {
+    await supabase.from('proposal_votes').upsert({
+      proposal_id: proposalId,
+      user_id: session.user.id,
+      vote_value: voteValue,
+    }, { onConflict: 'proposal_id,user_id' });
+    fetchAllData(session.user.id);
   }
 
-  function handleExecuteProposal(prop) {
+  async function handleExecuteProposal(prop) {
     const priceStr = prompt(`Cours d'exécution (€) pour intégrer ${prop.name} (${prop.ticker}) au Portefeuille Consensus :`, '100');
     const qtyStr = prompt(`Quantité de titres à intégrer :`, '50');
     const price = Number(priceStr);
@@ -154,13 +172,12 @@ export default function ConsensusClubAutonomous() {
 
     const existing = holdings.find((h) => h.ticker === prop.ticker);
     if (existing) {
-      setHoldings(holdings.map((h) => h.ticker === prop.ticker
-        ? { ...h, quantity: Number(h.quantity) + qty, current_price: price }
-        : h
-      ));
+      await supabase.from('consensus_holdings').update({
+        quantity: Number(existing.quantity) + qty,
+        current_price: price,
+      }).eq('id', existing.id);
     } else {
-      setHoldings([...holdings, {
-        id: Date.now().toString(),
+      await supabase.from('consensus_holdings').insert([{
         ticker: prop.ticker,
         name: prop.name,
         sector: 'Sélection Consensus',
@@ -171,64 +188,202 @@ export default function ConsensusClubAutonomous() {
       }]);
     }
 
-    setProposals(proposals.map((p) => p.id === prop.id ? { ...p, executed: true } : p));
+    await supabase.from('proposals').update({ status: 'executed' }).eq('id', prop.id);
+    fetchAllData(session.user.id);
     setActiveTab('consensus');
   }
 
-  function handleAddPersonal(e) {
+  async function handleAddPersonal(e) {
     e.preventDefault();
-    const item = {
-      id: Date.now().toString(),
+    await supabase.from('personal_holdings').insert([{
+      user_id: session.user.id,
       ticker: newPersonal.ticker.toUpperCase(),
       name: newPersonal.name,
       envelope: newPersonal.envelope,
       quantity: Number(newPersonal.quantity),
       avg_price: Number(newPersonal.avg_price),
       current_price: Number(newPersonal.current_price || newPersonal.avg_price),
-    };
-    setPersonalHoldings([...personalHoldings, item]);
+    }]);
     setNewPersonal({ ticker: '', name: '', envelope: 'PEA', quantity: '', avg_price: '', current_price: '' });
+    fetchAllData(session.user.id);
   }
 
-  if (!hydrated) return null;
+  async function handleVisibilityChange(newVis) {
+    await supabase.from('profiles').update({ portfolio_visibility: newVis }).eq('id', session.user.id);
+    fetchAllData(session.user.id);
+  }
 
-  if (!isUnlocked) {
+  if (loading) {
+    return <div className="min-h-screen flex items-center justify-center text-sky-400">Connexion sécurisée au club...</div>;
+  }
+
+  // ============================================================================
+  // ECRAN CONNEXION & INSCRIPTION BÊTA-TESTEURS
+  // ============================================================================
+  if (!session) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-950 p-4">
         <div className="w-full max-w-md bg-slate-900 border border-blue-900/60 rounded-xl p-8 shadow-2xl">
-          <div className="flex items-center justify-center w-12 h-12 rounded-lg bg-blue-600/20 text-blue-400 mx-auto mb-4">
+          <div className="flex items-center justify-center w-12 h-12 rounded-lg bg-blue-600/20 text-blue-400 mx-auto mb-3">
             <Lock className="w-6 h-6" />
           </div>
-          <h1 className="text-xl font-bold text-center text-white mb-1">Consensus Club</h1>
-          <p className="text-xs text-center text-slate-400 mb-6">Espace privé personnel — Sauvegarde locale</p>
-          <form onSubmit={handleUnlock} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Code d&apos;accès secret</label>
-              <input
-                type="password"
-                required
-                placeholder="Entrez votre code..."
-                value={passInput}
-                onChange={(e) => setPassInput(e.target.value)}
-                className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-lg text-sm focus:border-blue-500 outline-none"
-              />
-            </div>
-            {authError && <p className="text-xs text-rose-400">{authError}</p>}
+          <h1 className="text-xl font-bold text-center text-white">Consensus Club</h1>
+          <p className="text-xs text-center text-slate-400 mb-6">Cercle privé d&apos;intelligence collective boursière</p>
+
+          {/* Sélecteur Connexion / Inscription */}
+          <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 mb-6 text-xs">
             <button
-              type="submit"
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg text-sm transition"
+              type="button"
+              onClick={() => { setAuthMode('login'); setAuthMessage({ type: '', text: '' }); }}
+              className={`py-2 rounded-md font-medium flex items-center justify-center gap-1.5 transition ${
+                authMode === 'login' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
             >
-              Déverrouiller mon espace
+              <LogIn className="w-3.5 h-3.5" /> Se connecter
             </button>
-          </form>
+            <button
+              type="button"
+              onClick={() => { setAuthMode('register'); setAuthMessage({ type: '', text: '' }); }}
+              className={`py-2 rounded-md font-medium flex items-center justify-center gap-1.5 transition ${
+                authMode === 'register' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" /> Créer un compte
+            </button>
+          </div>
+
+          {authMode === 'login' ? (
+            <form onSubmit={handleLogin} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-medium text-slate-300 mb-1">Adresse Email</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="membre@exemple.fr"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-lg text-sm focus:border-blue-500 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1">Mot de passe</label>
+                <input
+                  type="password"
+                  required
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-lg text-sm focus:border-blue-500 outline-none"
+                />
+              </div>
+              {authMessage.text && (
+                <p className={`text-xs ${authMessage.type === 'error' ? 'text-rose-400' : 'text-emerald-400'}`}>
+                  {authMessage.text}
+                </p>
+              )}
+              <button
+                type="submit"
+                className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg text-sm transition"
+              >
+                Accéder au club
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleRegister} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-medium text-slate-300 mb-1">Prénom *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Jean"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg focus:border-blue-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-300 mb-1">Nom *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Dupont"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg focus:border-blue-500 outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1">Pseudo affiché dans le club *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex: AlphaTrader69"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg focus:border-blue-500 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1">Adresse Email *</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="jean.dupont@email.fr"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg focus:border-blue-500 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1">Mot de passe (6 caractères min.) *</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg focus:border-blue-500 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-sky-400 mb-1">Code d&apos;invitation privé *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Code fourni par le fondateur"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-blue-800 rounded-lg focus:border-sky-400 outline-none"
+                />
+              </div>
+              {authMessage.text && (
+                <p className={`text-xs ${authMessage.type === 'error' ? 'text-rose-400' : 'text-emerald-400'}`}>
+                  {authMessage.text}
+                </p>
+              )}
+              <button
+                type="submit"
+                className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg text-sm transition mt-2"
+              >
+                Finaliser mon inscription
+              </button>
+            </form>
+          )}
         </div>
       </div>
     );
   }
 
+  // ============================================================================
+  // TABLEAU DE BORD CONNECTE MULTI-MEMBRES
+  // ============================================================================
   const totalValue = holdings.reduce((acc, h) => acc + Number(h.quantity) * Number(h.current_price), 0);
   const totalCost = holdings.reduce((acc, h) => acc + Number(h.quantity) * Number(h.avg_price), 0);
   const totalPerf = totalCost > 0 ? ((totalValue - totalCost) / totalCost) * 100 : 0;
+  const visibility = profile?.portfolio_visibility || 'private';
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -237,11 +392,13 @@ export default function ConsensusClubAutonomous() {
           <div className="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white">CC</div>
           <div>
             <h1 className="font-bold text-white text-base">Consensus Club</h1>
-            <span className="text-xs text-sky-400">Mode Privé Autonome (Sauvegarde Navigateur)</span>
+            <span className="text-xs text-sky-400">
+              Membre : <strong>{profile?.username || session.user.email}</strong> ({members.length} inscrits)
+            </span>
           </div>
         </div>
 
-        <nav className="flex items-center gap-2 bg-slate-950 p-1 rounded-lg border border-slate-800">
+        <nav className="flex flex-wrap items-center gap-2 bg-slate-950 p-1 rounded-lg border border-slate-800">
           <button
             onClick={() => setActiveTab('consensus')}
             className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition ${
@@ -264,28 +421,28 @@ export default function ConsensusClubAutonomous() {
               activeTab === 'personal' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Shield className="w-4 h-4" /> Mon Portefeuille (RGPD)
+            <Shield className="w-4 h-4" /> Mon Portefeuille
+          </button>
+          <button
+            onClick={() => setActiveTab('community')}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition ${
+              activeTab === 'community' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Users className="w-4 h-4" /> Membres &amp; Portefeuilles
           </button>
         </nav>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleResetDemo}
-            title="Réinitialiser les données"
-            className="flex items-center gap-1 text-xs text-slate-400 hover:text-amber-400 transition"
-          >
-            <RotateCcw className="w-3.5 h-3.5" /> Reset
-          </button>
-          <button
-            onClick={handleLock}
-            className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-rose-400 transition"
-          >
-            <LogOut className="w-4 h-4" /> Verrouiller
-          </button>
-        </div>
+        <button
+          onClick={() => supabase.auth.signOut()}
+          className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-rose-400 transition"
+        >
+          <LogOut className="w-4 h-4" /> Déconnexion
+        </button>
       </header>
 
       <main className="flex-1 max-w-6xl w-full mx-auto p-6">
+        {/* ONGLET 1 : PORTEFEUILLE CONSENSUS */}
         {activeTab === 'consensus' && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -304,19 +461,19 @@ export default function ConsensusClubAutonomous() {
               <div className="bg-slate-900 border border-blue-900/50 rounded-xl p-5">
                 <span className="text-xs text-slate-400">Répartition PEA / CTO</span>
                 <p className="text-2xl font-bold text-sky-400 mt-1">
-                  {holdings.filter((h) => h.envelope === 'PEA').length} PEA / {holdings.filter((h) => h.envelope === 'CTO').length} CTO
+                  {holdings.filter(h => h.envelope === 'PEA').length} PEA / {holdings.filter(h => h.envelope === 'CTO').length} CTO
                 </p>
               </div>
             </div>
 
             <div className="bg-slate-900 border border-blue-900/50 rounded-xl overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-                <h2 className="font-semibold text-white text-sm">Positions actives du Portefeuille Modèle</h2>
-                <span className="text-xs text-slate-400">Cliquez sur un cours pour le mettre à jour</span>
+              <div className="px-5 py-4 border-b border-slate-800 flex justify-between items-center">
+                <h2 className="font-semibold text-white text-sm">Lignes actives du Portefeuille Modèle</h2>
+                <span className="text-xs text-emerald-400">Synchronisé en temps réel pour tous les membres</span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-blue-950/60 text-slate-300 uppercase">
+                  <thead className="bg-blue-950/60 text-sky-300 uppercase">
                     <tr>
                       <th className="px-4 py-3">Valeur</th>
                       <th className="px-4 py-3">Ticker</th>
@@ -326,7 +483,6 @@ export default function ConsensusClubAutonomous() {
                       <th className="px-4 py-3 text-right">Cours</th>
                       <th className="px-4 py-3 text-right">Poids</th>
                       <th className="px-4 py-3 text-right">+/- Value</th>
-                      <th className="px-4 py-3 text-center">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800">
@@ -340,36 +496,17 @@ export default function ConsensusClubAutonomous() {
                           <td className="px-4 py-3 font-mono text-sky-400">{h.ticker}</td>
                           <td className="px-4 py-3">
                             <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                              h.envelope === 'PEA' ? 'bg-blue-500/20 text-blue-300' : 'bg-sky-500/20 text-sky-300'
+                              h.envelope === 'PEA' ? 'bg-blue-900/60 text-blue-300' : 'bg-cyan-900/60 text-cyan-300'
                             }`}>
                               {h.envelope}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-right">{h.quantity}</td>
                           <td className="px-4 py-3 text-right">{Number(h.avg_price).toFixed(2)} €</td>
-                          <td
-                            onClick={() => {
-                              const np = prompt(`Nouveau cours pour ${h.name} (€) :`, h.current_price);
-                              if (np && !isNaN(Number(np))) {
-                                setHoldings(holdings.map((item) => item.id === h.id ? { ...item, current_price: Number(np) } : item));
-                              }
-                            }}
-                            className="px-4 py-3 text-right font-medium text-white cursor-pointer underline decoration-dotted decoration-slate-500 hover:text-sky-400"
-                          >
-                            {Number(h.current_price).toFixed(2)} €
-                          </td>
-                          <td className="px-4 py-3 text-right">{weight.toFixed(1)} %</td>
+                          <td className="px-4 py-3 text-right font-semibold">{Number(h.current_price).toFixed(2)} €</td>
+                          <td className="px-4 py-3 text-right text-slate-300">{weight.toFixed(1)} %</td>
                           <td className={`px-4 py-3 text-right font-semibold ${perf >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                             {perf >= 0 ? '+' : ''}{perf.toFixed(2)} %
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <button
-                              onClick={() => setHoldings(holdings.filter((item) => item.id !== h.id))}
-                              className="text-slate-500 hover:text-rose-400 transition"
-                              title="Supprimer la ligne"
-                            >
-                              <Trash2 className="w-3.5 h-3.5 inline" />
-                            </button>
                           </td>
                         </tr>
                       );
@@ -381,11 +518,12 @@ export default function ConsensusClubAutonomous() {
           </div>
         )}
 
+        {/* ONGLET 2 : CHALLENGE & VOTES PARTAGES */}
         {activeTab === 'votes' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="bg-slate-900 border border-blue-900/50 rounded-xl p-5 h-fit">
-              <h2 className="font-semibold text-white text-sm mb-4 flex items-center gap-2">
-                <PlusCircle className="w-4 h-4 text-sky-400" /> Proposer une valeur au cycle
+              <h2 className="font-semibold text-white text-sm flex items-center gap-2 mb-4">
+                <PlusCircle className="w-4 h-4 text-sky-400" /> Soumettre une action au club
               </h2>
               <form onSubmit={handleCreateProposal} className="space-y-3 text-xs">
                 <div className="grid grid-cols-2 gap-2">
@@ -452,107 +590,117 @@ export default function ConsensusClubAutonomous() {
                   type="submit"
                   className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg transition"
                 >
-                  Soumettre au vote du club
+                  Publier pour vote des membres
                 </button>
               </form>
             </div>
 
             <div className="lg:col-span-2 space-y-4">
-              {proposals.map((p) => {
-                const score = p.votes_for - p.votes_against;
-                return (
-                  <div key={p.id} className="bg-slate-900 border border-blue-900/50 rounded-xl p-5 space-y-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-white text-base">{p.name}</span>
-                          <span className="font-mono text-xs bg-slate-800 px-2 py-0.5 rounded text-sky-400">{p.ticker}</span>
-                          <span className="text-xs bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded">{p.envelope}</span>
-                          <span className="text-xs bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded">{p.action_type}</span>
+              {proposals.length === 0 ? (
+                <div className="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">
+                  Aucune proposition pour le moment. Soyez le premier membre à soumettre une valeur !
+                </div>
+              ) : (
+                proposals.map((p) => {
+                  const propVotes = votes.filter((v) => v.proposal_id === p.id);
+                  const score = propVotes.reduce((sum, v) => sum + v.vote_value, 0);
+                  const myVote = propVotes.find((v) => v.user_id === session.user.id)?.vote_value;
+
+                  return (
+                    <div key={p.id} className="bg-slate-900 border border-blue-900/50 rounded-xl p-5 space-y-3">
+                      <div className="flex flex-wrap justify-between items-start gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-white text-base">{p.name}</span>
+                            <span className="font-mono text-xs bg-slate-800 px-2 py-0.5 rounded text-sky-400">{p.ticker}</span>
+                            <span className="text-xs bg-blue-900/50 text-blue-300 px-2 py-0.5 rounded">{p.envelope}</span>
+                            <span className="text-xs bg-slate-800 text-slate-300 px-2 py-0.5 rounded">{p.action_type}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-1">
+                            Proposé par <strong className="text-sky-300">@{p.author_username}</strong> • Horizon : {p.horizon} ({propVotes.length} vote(s))
+                          </p>
                         </div>
-                        <p className="text-xs text-slate-400 mt-1">
-                          Proposé par <strong className="text-slate-200">{p.author_name}</strong> • Horizon : {p.horizon}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-xs text-slate-400 block">Score Consensus</span>
-                        <span className={`text-lg font-bold ${score >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {score > 0 ? `+${score}` : score} pt(s)
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                      <div className="bg-emerald-950/30 border border-emerald-900/50 rounded-lg p-3">
-                        <span className="font-semibold text-emerald-400 block mb-1">Thèse Bull (Pour)</span>
-                        <p className="text-slate-300">{p.thesis_bull}</p>
-                      </div>
-                      <div className="bg-rose-950/30 border border-rose-900/50 rounded-lg p-3">
-                        <span className="font-semibold text-rose-400 block mb-1">Risques Bear (Contre)</span>
-                        <p className="text-slate-300">{p.risks_bear}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleVote(p.id, 1)}
-                          className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
-                            p.my_vote === 1 ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-slate-950 border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          <ThumbsUp className="w-3.5 h-3.5" /> Pour ({p.votes_for})
-                        </button>
-                        <button
-                          onClick={() => handleVote(p.id, 0)}
-                          className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
-                            p.my_vote === 0 ? 'bg-slate-700 border-slate-500 text-white' : 'bg-slate-950 border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          <MinusCircle className="w-3.5 h-3.5" /> Neutre ({p.votes_neutral})
-                        </button>
-                        <button
-                          onClick={() => handleVote(p.id, -1)}
-                          className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
-                            p.my_vote === -1 ? 'bg-rose-600 border-rose-500 text-white' : 'bg-slate-950 border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          <ThumbsDown className="w-3.5 h-3.5" /> Contre ({p.votes_against})
-                        </button>
+                        <div className="text-right">
+                          <span className="text-xs text-slate-400 block">Score Consensus</span>
+                          <span className={`text-lg font-bold ${score >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {score > 0 ? `+${score}` : score} pt(s)
+                          </span>
+                        </div>
                       </div>
 
-                      {p.executed ? (
-                        <span className="flex items-center gap-1 text-xs text-emerald-400 font-semibold">
-                          <CheckCircle2 className="w-4 h-4" /> Intégré au Consensus
-                        </span>
-                      ) : (
-                        <button
-                          onClick={() => handleExecuteProposal(p)}
-                          className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-semibold transition"
-                        >
-                          Valider &amp; Intégrer au portefeuille
-                        </button>
-                      )}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div className="bg-emerald-950/20 border border-emerald-900/40 rounded-lg p-3">
+                          <span className="font-semibold text-emerald-400 block mb-1">Thèse Bull (Pour)</span>
+                          <p className="text-slate-300">{p.thesis_bull}</p>
+                        </div>
+                        <div className="bg-rose-950/20 border border-rose-900/40 rounded-lg p-3">
+                          <span className="font-semibold text-rose-400 block mb-1">Risques Bear (Contre)</span>
+                          <p className="text-slate-300">{p.risks_bear}</p>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => handleVote(p.id, 1)}
+                            className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                              myVote === 1 ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-slate-950 border-slate-700 text-slate-300'
+                            }`}
+                          >
+                            <ThumbsUp className="w-3.5 h-3.5" /> Pour (+1)
+                          </button>
+                          <button
+                            onClick={() => handleVote(p.id, 0)}
+                            className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                              myVote === 0 ? 'bg-slate-700 border-slate-500 text-white' : 'bg-slate-950 border-slate-700 text-slate-300'
+                            }`}
+                          >
+                            <MinusCircle className="w-3.5 h-3.5" /> Neutre (0)
+                          </button>
+                          <button
+                            onClick={() => handleVote(p.id, -1)}
+                            className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                              myVote === -1 ? 'bg-rose-600 border-rose-500 text-white' : 'bg-slate-950 border-slate-700 text-slate-300'
+                            }`}
+                          >
+                            <ThumbsDown className="w-3.5 h-3.5" /> Contre (-1)
+                          </button>
+                        </div>
+
+                        {p.status === 'executed' ? (
+                          <span className="flex items-center gap-1 text-xs text-emerald-400 font-semibold">
+                            <CheckCircle2 className="w-4 h-4" /> Intégré au Consensus
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => handleExecuteProposal(p)}
+                            className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-semibold transition"
+                          >
+                            Valider &amp; Intégrer
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         )}
 
+        {/* ONGLET 3 : MON PORTEFEUILLE PERSONNEL */}
         {activeTab === 'personal' && (
           <div className="space-y-6">
             <div className="bg-slate-900 border border-blue-900/50 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="font-semibold text-white text-sm">Paramètre de confidentialité RGPD</h2>
+                <h2 className="font-semibold text-white text-sm">Consentement RGPD — Visibilité de votre portefeuille</h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Contrôlez explicitement ce que les membres du club verront de votre portefeuille personnel.
+                  Choisissez si les autres membres du club peuvent consulter votre portefeuille dans l&apos;onglet &laquo; Membres &raquo;.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
-                  onClick={() => setVisibility('private')}
+                  onClick={() => handleVisibilityChange('private')}
                   className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition ${
                     visibility === 'private' ? 'bg-blue-600 border-blue-500 text-white' : 'bg-slate-950 border-slate-700 text-slate-400'
                   }`}
@@ -560,7 +708,7 @@ export default function ConsensusClubAutonomous() {
                   <EyeOff className="w-3.5 h-3.5" /> Privé (Moi uniquement)
                 </button>
                 <button
-                  onClick={() => setVisibility('percent_only')}
+                  onClick={() => handleVisibilityChange('percent_only')}
                   className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition ${
                     visibility === 'percent_only' ? 'bg-blue-600 border-blue-500 text-white' : 'bg-slate-950 border-slate-700 text-slate-400'
                   }`}
@@ -568,7 +716,7 @@ export default function ConsensusClubAutonomous() {
                   <Percent className="w-3.5 h-3.5" /> Pourcentages uniquement
                 </button>
                 <button
-                  onClick={() => setVisibility('public')}
+                  onClick={() => handleVisibilityChange('public')}
                   className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition ${
                     visibility === 'public' ? 'bg-blue-600 border-blue-500 text-white' : 'bg-slate-950 border-slate-700 text-slate-400'
                   }`}
@@ -578,7 +726,7 @@ export default function ConsensusClubAutonomous() {
               </div>
             </div>
 
-            <form onSubmit={handleAddPersonal} className="bg-slate-900 border border-blue-900/50 rounded-xl p-5 grid grid-cols-1 md:grid-cols-6 gap-3 text-xs">
+            <form onSubmit={handleAddPersonal} className="bg-slate-900 border border-blue-900/50 rounded-xl p-5 grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
               <input
                 placeholder="Ticker (ex: MC)"
                 required
@@ -619,20 +767,20 @@ export default function ConsensusClubAutonomous() {
                 onChange={(e) => setNewPersonal({ ...newPersonal, avg_price: e.target.value })}
                 className="px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg"
               />
-              <button type="submit" className="bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg py-2 transition">
+              <button type="submit" className="bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg py-2">
                 + Ajouter ligne
               </button>
             </form>
 
             <div className="bg-slate-900 border border-blue-900/50 rounded-xl overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-                <h3 className="font-semibold text-white text-sm">Vos lignes enregistrées</h3>
-                <span className="text-xs text-sky-400">
-                  Aperçu membres : {visibility === 'private' ? 'Masqué' : visibility === 'percent_only' ? 'Pondérations % uniquement' : 'Totalement visible'}
+              <div className="px-5 py-3 border-b border-slate-800 flex justify-between items-center text-xs">
+                <span className="font-semibold text-white">Vos lignes personnelles</span>
+                <span className="text-sky-400">
+                  Visibilité actuelle : {visibility === 'private' ? 'Privé' : visibility === 'percent_only' ? 'Pourcentages % uniquement' : 'Public complet'}
                 </span>
               </div>
               <table className="w-full text-left text-xs">
-                <thead className="bg-blue-950/60 text-slate-300 uppercase">
+                <thead className="bg-blue-950/60 text-sky-300 uppercase">
                   <tr>
                     <th className="px-4 py-3">Valeur</th>
                     <th className="px-4 py-3">Enveloppe</th>
@@ -648,15 +796,15 @@ export default function ConsensusClubAutonomous() {
                       <td className="px-4 py-3">{item.envelope}</td>
                       <td className="px-4 py-3 text-right">{item.quantity}</td>
                       <td className="px-4 py-3 text-right">{Number(item.avg_price).toFixed(2)} €</td>
-                      <td className="px-4 py-3 text-right font-semibold text-white">
+                      <td className="px-4 py-3 text-right font-semibold">
                         {(Number(item.quantity) * Number(item.current_price)).toFixed(2)} €
                       </td>
                     </tr>
                   ))}
                   {personalHoldings.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
-                        Aucune ligne personnelle enregistrée pour le moment.
+                      <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                        Aucune ligne personnelle enregistrée.
                       </td>
                     </tr>
                   )}
@@ -665,10 +813,70 @@ export default function ConsensusClubAutonomous() {
             </div>
           </div>
         )}
+
+        {/* ONGLET 4 : ANNUAIRE DES MEMBRES & PORTEFEUILLES PARTAGES */}
+        {activeTab === 'community' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {members.map((m) => {
+              const memberLines = sharedHoldings.filter((h) => h.user_id === m.id);
+              const memberTotal = memberLines.reduce((sum, l) => sum + Number(l.quantity) * Number(l.current_price), 0);
+
+              return (
+                <div key={m.id} className="bg-slate-900 border border-blue-900/50 rounded-xl p-5 space-y-3">
+                  <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+                    <div>
+                      <h3 className="font-bold text-white text-sm">@{m.username}</h3>
+                      <p className="text-[11px] text-slate-400">{m.first_name} {m.last_name}</p>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded text-[11px] font-medium ${
+                      m.portfolio_visibility === 'private'
+                        ? 'bg-slate-800 text-slate-400'
+                        : 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/50'
+                    }`}>
+                      {m.portfolio_visibility === 'private'
+                        ? 'Portefeuille Privé'
+                        : m.portfolio_visibility === 'percent_only'
+                        ? 'Partagé (% uniquement)'
+                        : 'Partagé (Complet)'}
+                    </span>
+                  </div>
+
+                  {m.portfolio_visibility === 'private' ? (
+                    <p className="text-xs text-slate-500 py-4 text-center">
+                      Ce membre a choisi de garder son portefeuille confidentiel.
+                    </p>
+                  ) : memberLines.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-4 text-center">
+                      Portefeuille partagé vide pour le moment.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 text-xs">
+                      {memberLines.map((line) => {
+                        const lineVal = Number(line.quantity) * Number(line.current_price);
+                        const pct = memberTotal > 0 ? (lineVal / memberTotal) * 100 : 0;
+                        return (
+                          <div key={line.id} className="flex justify-between items-center py-1 border-b border-slate-800/50">
+                            <span className="text-white font-medium">{line.name} <span className="text-sky-400 font-mono">({line.ticker})</span></span>
+                            <div className="text-right">
+                              <span className="font-semibold text-sky-300">{pct.toFixed(1)} %</span>
+                              {m.portfolio_visibility === 'public' && (
+                                <span className="text-slate-400 ml-2">({lineVal.toFixed(0)} €)</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </main>
 
-      <footer className="border-t border-slate-800 py-4 px-6 text-center text-xs text-slate-500">
-        Consensus Club — Espace privé de recherche collaborative. Aucun conseil en investissement financier (CIF).
+      <footer className="border-t border-slate-800 py-4 px-6 text-center text-[11px] text-slate-500">
+        Consensus Club — Plateforme communautaire à but éducatif. Aucun conseil en investissement financier (CIF).
       </footer>
     </div>
   );
