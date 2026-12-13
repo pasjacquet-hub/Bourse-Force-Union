@@ -1,6 +1,6 @@
-# Consensus Club — Version Autonome Privée
+# Consensus Club — Version Autonome (v2)
 
-## Démarrage rapide
-1. Ouvrez `app/page.js` et modifiez la constante `ACCESS_CODE = 'CONSENSUS2026'` à la ligne 9 pour définir votre code d'accès personnel.
-2. Déposez l'ensemble des fichiers de ce dossier dans un dépôt privé GitHub.
-3. Importez le dépôt sur Vercel (https://vercel.com) et cliquez sur **Deploy**.
+## Déploiement rapide sur Vercel
+1. Modifiez `ACCESS_CODE` dans `app/page.js` si vous souhaitez personnaliser votre code secret (par défaut : `CONSENSUS2026`).
+2. Téléversez l'ensemble des fichiers dans un dépôt privé GitHub.
+3. Importez le dépôt sur Vercel et cliquez sur **Deploy**.
