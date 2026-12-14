@@ -2,9 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
+import { SECTEURS } from '../data/secteurs';
 import {
   Lock, TrendingUp, Vote, Shield, PlusCircle, CheckCircle2,
-  Eye, EyeOff, Percent, LogOut, ThumbsUp, ThumbsDown, MinusCircle, Users, UserPlus, LogIn
+  Eye, EyeOff, Percent, LogOut, ThumbsUp, ThumbsDown, MinusCircle, Users, UserPlus, LogIn, Compass
 } from 'lucide-react';
 
 // Code d'invitation réservé aux bêta-testeurs du club :
@@ -33,6 +34,7 @@ export default function ConsensusClubSupabaseApp() {
   const [personalHoldings, setPersonalHoldings] = useState([]);
   const [members, setMembers] = useState([]);
   const [sharedHoldings, setSharedHoldings] = useState([]);
+  const [openSector, setOpenSector] = useState(null);
 
   // Formulaires
   const [newProp, setNewProp] = useState({
@@ -211,6 +213,16 @@ export default function ConsensusClubSupabaseApp() {
   async function handleVisibilityChange(newVis) {
     await supabase.from('profiles').update({ portfolio_visibility: newVis }).eq('id', session.user.id);
     fetchAllData(session.user.id);
+  }
+
+  function proposeFromSector(stock) {
+    setNewProp((prev) => ({
+      ...prev,
+      ticker: stock.ticker,
+      name: stock.nom,
+      envelope: stock.enveloppe,
+    }));
+    setActiveTab('votes');
   }
 
   if (loading) {
@@ -430,6 +442,14 @@ export default function ConsensusClubSupabaseApp() {
             }`}
           >
             <Users className="w-4 h-4" /> Membres &amp; Portefeuilles
+          </button>
+          <button
+            onClick={() => { setActiveTab('secteurs'); setOpenSector(null); }}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition ${
+              activeTab === 'secteurs' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Compass className="w-4 h-4" /> Secteurs ({SECTEURS.length})
           </button>
         </nav>
 
@@ -871,6 +891,106 @@ export default function ConsensusClubSupabaseApp() {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* ONGLET 5 : CARTOGRAPHIE DES 13 SECTEURS */}
+        {activeTab === 'secteurs' && (
+          <div className="space-y-6">
+            <div className="bg-slate-900 border border-blue-900/50 rounded-xl p-5">
+              <h2 className="font-semibold text-white text-sm flex items-center gap-2 mb-1">
+                <Compass className="w-4 h-4 text-sky-400" /> Cartographie des 13 Secteurs Boursiers
+              </h2>
+              <p className="text-xs text-slate-400">
+                Cliquez sur un secteur pour déployer ses valeurs, survolez une action pour voir son bandeau d&apos;information (cours &amp; PER indicatifs), puis proposez-la au vote du club en un clic.
+              </p>
+              <p className="text-[11px] text-amber-400/80 mt-2">
+                Cours et PER : valeurs de référence indicatives, non temps réel, à actualiser dans &laquo; data/secteurs.js &raquo;. Document à but éducatif, ne constitue pas un conseil en investissement.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {SECTEURS.map((secteur, sIdx) => {
+                const isOpen = openSector === secteur.id;
+                return (
+                  <div key={secteur.id} className="bg-slate-900 border border-blue-900/50 rounded-xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setOpenSector(isOpen ? null : secteur.id)}
+                      className="w-full text-left px-4 py-3 flex items-center justify-between gap-2 hover:bg-slate-800/60 transition"
+                      style={{ background: isOpen ? 'rgba(30, 58, 138, 0.35)' : undefined }}
+                    >
+                      <div>
+                        <span className="text-[11px] font-mono text-sky-400 mr-2">{String(sIdx + 1).padStart(2, '0')}</span>
+                        <span className="font-semibold text-white text-xs">{secteur.nom}</span>
+                        <p className="text-[11px] text-slate-400 mt-0.5">{secteur.sousTitre} &bull; {secteur.actions.length} valeur(s)</p>
+                      </div>
+                      <span className="text-sky-400 text-lg leading-none">{isOpen ? '-' : '+'}</span>
+                    </button>
+
+                    {isOpen && (
+                      <div className="px-3 pb-3 pt-1 space-y-1.5">
+                        {secteur.note && (
+                          <p className="text-[11px] text-slate-400 italic px-1 py-2">{secteur.note}</p>
+                        )}
+                        {secteur.actions.map((stock) => (
+                          <div key={secteur.id + stock.ticker + stock.nom} className="relative group">
+                            <div className="flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 hover:border-sky-600 transition">
+                              <div className="min-w-0">
+                                <span className="text-xs font-medium text-white block truncate">
+                                  {stock.nom} <span className="text-slate-400 font-normal">({stock.pays})</span>
+                                </span>
+                                <div className="flex items-center gap-1.5 mt-0.5">
+                                  <span className="font-mono text-[11px] text-sky-400">{stock.ticker}</span>
+                                  <span className={`text-[10px] px-1.5 rounded font-semibold ${
+                                    stock.enveloppe === 'PEA' ? 'bg-blue-900/60 text-blue-300' : 'bg-cyan-900/60 text-cyan-300'
+                                  }`}>{stock.enveloppe}</span>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => proposeFromSector(stock)}
+                                className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-blue-600 hover:bg-blue-500 text-white transition"
+                                title="Soumettre au vote de la communauté"
+                              >
+                                <Vote className="w-3 h-3" /> Voter
+                              </button>
+                            </div>
+
+                            {/* Bandeau d'information au survol */}
+                            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-full mb-1.5 w-64 bg-slate-800 border border-sky-700 rounded-lg shadow-2xl px-3 py-2 opacity-0 group-hover:opacity-100 transition-opacity z-20">
+                              <p className="text-[11px] font-semibold text-white">{stock.nom}</p>
+                              <div className="flex justify-between text-[11px] mt-1">
+                                <span className="text-slate-300">Cours indicatif</span>
+                                <span className="font-semibold text-sky-300">
+                                  {stock.cours_indicatif != null ? stock.cours_indicatif.toLocaleString('fr-FR') + ' €' : 'n/d'}
+                                </span>
+                              </div>
+                              <div className="flex justify-between text-[11px]">
+                                <span className="text-slate-300">PER indicatif</span>
+                                <span className={`font-semibold ${
+                                  stock.per_indicatif == null ? 'text-slate-400'
+                                  : stock.per_indicatif < 15 ? 'text-emerald-400'
+                                  : stock.per_indicatif > 40 ? 'text-amber-400' : 'text-sky-300'
+                                }`}>
+                                  {stock.per_indicatif != null ? stock.per_indicatif.toFixed(1) + 'x' : 'n/d (croissance/biotech)'}
+                                </span>
+                              </div>
+                              {stock.catalyseur && (
+                                <p className="text-[10px] text-slate-400 mt-1 border-t border-slate-700 pt-1">Catalyseur : {stock.catalyseur}</p>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                        {secteur.actions.length === 0 && !secteur.note && (
+                          <p className="text-[11px] text-slate-500 px-1 py-2">Aucune valeur pour le moment.</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </main>
