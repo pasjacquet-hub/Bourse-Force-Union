@@ -137,6 +137,7 @@ export default function ConsensusClubSupabaseApp() {
 
   async function handleCreateProposal(e) {
     e.preventDefault();
+    setPropMessage({ type: '', text: '' });
     if (!newProp.ticker || !newProp.thesis_bull) return;
     const authorLabel = profile?.username || session.user.email.split('@')[0];
 
@@ -147,13 +148,17 @@ export default function ConsensusClubSupabaseApp() {
       author_username: authorLabel,
     }]);
 
-    if (!error) {
-      setNewProp({
-        ticker: '', name: '', envelope: 'PEA', action_type: 'Achat',
-        horizon: 'Long terme (> 2 ans)', thesis_bull: '', risks_bear: ''
-      });
-      fetchAllData(session.user.id);
+    if (error) {
+      setPropMessage({ type: 'error', text: 'Erreur Supabase : ' + error.message });
+      return;
     }
+
+    setNewProp({
+      ticker: '', name: '', envelope: 'PEA', action_type: 'Achat',
+      horizon: 'Long terme (> 2 ans)', thesis_bull: '', risks_bear: ''
+    });
+    setPropMessage({ type: 'success', text: 'Proposition publiée ! Elle est soumise au vote des membres.' });
+    fetchAllData(session.user.id);
   }
 
   async function handleVote(proposalId, voteValue) {
@@ -606,6 +611,11 @@ export default function ConsensusClubSupabaseApp() {
                   onChange={(e) => setNewProp({ ...newProp, risks_bear: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-950 border border-rose-900/60 rounded-lg"
                 />
+                {propMessage.text && (
+                  <p className={`text-xs ${propMessage.type === 'error' ? 'text-rose-400' : 'text-emerald-400'}`}>
+                    {propMessage.text}
+                  </p>
+                )}
                 <button
                   type="submit"
                   className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg transition"
